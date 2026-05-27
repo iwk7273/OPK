@@ -1,101 +1,289 @@
 # OPK
 
-OPK is a spherical top keycap profile developed in [CadQuery](https://github.com/CadQuery/cadquery) and released under the very permissive Apache License 2.0.
+OPK は CadQuery でキーキャップ形状を生成するための Python/CAD リポジトリです。
+元々は球面トップの中-高プロファイルキーキャップを作るための実験的なプロファイルとして公開されています。
 
-It's especially suited for creating high/medium profile spherical top keycaps.
+このフォークでは、元の OPK 形状を保ちながら、トップ面の生成方式を `topConfig` で切り替えられるように拡張しています。
+DSA/SA 風の球面トップだけでなく、Cherry/OEM/DCS 風の cylindrical top も近似的にプレビューできます。
 
-**The profile is still highly experimental and very alpha stage.**
+## セットアップ
 
-## Please help!
+Python 3.11 の仮想環境を使います。
 
-I'm new to CadQuery (CQ), Ptyhon and code based CAD in general. There's a lot of guesswork and fumbling around to get to this point, any help is very much appreciated. 
-
-## Usage
-
-If you are new to CQ, the easiest is to download a [CQ-Editor](https://github.com/CadQuery/CQ-editor) pre-built package, load the `keycap.py` file and hit **Render**!
-
-CQ and CQ-Editor are eveolving fast. **It is important that you install the latest version of CQ and/or CQ-Editor.** The latest CQ-Editor dev release can be grabbed from [jmwright's repository](https://github.com/jmwright/CQ-editor/actions?query=workflow%3Abuild), get the latest successful build (you need to be logged in to download).
-
-The latest Cadquery can be installed with PIP:
-
-```
-pip install --pre cadquery
+```powershell
+cd C:\Users\iwkno\Documents\keyboard\meteorite40_ZMK\firmware\OPK
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install --only-binary=:all: cadquery
 ```
 
-The main ``keycap`` function in the ``opk.py`` file has sane defaults and parameters are sufficiently commented.
+CadQuery の依存関係は大きいため、初回インストールには時間がかかります。
+CQ-Editor を使う場合は、CQ-Editor 側に同梱されている CadQuery でも動作します。
 
-The *export* directory includes a few examples in both STL and STEP format.
+## 最小例
 
-Some examples:
+```python
+import opk
 
-**Create the default 1u keycap**
-```
-cap = keycap()
-```
-
-![1U keycap](imgs/1U_default.jpg "1U keycap")
-
-**Create a 1.5U keycap**
-```
-cap = keycap(unitX=1.5)
+cap = opk.keycap()
+show_object(cap)
 ```
 
-![1.5U keycap](imgs/1.5U.jpg "1.5U keycap")
+STEP/STL に書き出す場合:
 
-**Create a flat top (not angled) 2U keycap**
-```
-cap = keycap(unitX=2, angle=0)
-```
+```python
+import opk
+from cadquery import exporters
 
-![2U flat top](imgs/2U_flat.jpg "2U flat top")
+cap = opk.keycap(unitX=1, legend="")
 
-**Create a 4U spacebar**
-```
-cap = keycap(unitX=4, angle=1, convex=True)
+exporters.export(cap, "keycap.step")
+exporters.export(cap, "keycap.stl", tolerance=0.001, angularTolerance=0.05)
 ```
 
-![4U spacebar](imgs/4U_spacebar.jpg "4U spacebar")
+## `topConfig`
 
-**A 2.25U Return key in system-default-serif font**
+`opk.keycap()` は従来の引数に加えて、末尾で `topConfig` を受け取れます。
+`topConfig=None` の場合は従来の OPK 互換形状です。
+
+```python
+cap = opk.keycap(
+    unitX=1,
+    unitY=1,
+    topX=11.8,
+    topY=14.4,
+    height=9.0,
+    angle=3,
+    topConfig={
+        "outline": "rounded_rect",
+        "surface": "cylindrical",
+        "axis": "x",
+        "depth": 0.3,
+        "depthX": None,
+        "depthY": None,
+        "insetX": 2.0,
+        "insetY": 2.0,
+        "topEdgeFillet": 0.35,
+        "outerLimit": True,
+        "wallCurve": 0.0,
+    },
+)
 ```
-cap = keycap(unitX=2.25, legend="Return", font="serif", fontsize=8)
+
+### `outline`
+
+- `opk`: 元の OPK に近い、丸みの強いトップ外形
+- `rounded_rect`: Cherry/OEM/DCS 風に側壁のカーブを抑えた外形
+
+### `surface`
+
+- `opk_spherical`: 元の OPK 互換スクープ
+- `spherical`: X/Y 両方向に窪む球面風スクープ
+- `cylindrical`: Cherry/OEM/DCS 向けの一方向スクープ
+- `flat`: スクープなしの平面トップ
+- `convex`: スペースバー向けの凸形状
+
+`cylindrical` では `axis="x"` が通常の Cherry 風の想定です。
+Cherry のように天面が正方形ではないプロファイルでは、`topX` と `topY` で 1u 天面寸法を個別に指定できます。
+`outerLimit=True` はクリップで外形を切るのではなく、中間断面を少し絞って、下部の垂直な帯や最大外形の膨らみを抑えます。
+`wallCurve` は側壁用の追加ロフト断面を作り、側壁を少し外向きに湾曲させます。`0` は従来どおりで、プレビュー調整では `0.2-0.6mm` 程度を目安にします。
+
+## `stemConfig`
+
+裏面の MX ステム穴も `stemConfig` で調整できます。
+未指定時は互換性を優先した共通値を使います。
+`work/profile_presets.py` の各プロファイルプリセットでは、プロファイルごとに見え方が自然になるよう `stemConfig` も含めています。
+
+```python
+cap = opk.keycap(
+    stemConfig={
+        "outerRadius": 2.85,
+        "crossLength": 4.25,
+        "crossHorizontalWidth": 1.30,
+        "crossVerticalWidth": 1.30,
+        "baseOffset": 2.0,
+        "lowerExtension": 1.4,
+        "cutDepth": 4.6,
+        "switchStemLength": 3.7,
+        "socketClearance": 0.5,
+        "chamfer": 0.08,
+        "ribWidth": 0.8,
+        "ribReference": "inner_top",
+    },
+)
 ```
 
-![Return](imgs/2.25U_Return.jpg "Return")
+主に調整する値:
 
-## Save and Export results
+- `crossLength`: 十字穴の全長
+- `crossHorizontalWidth`: 横方向スロットの幅
+- `crossVerticalWidth`: 縦方向スロットの幅
+- `outerRadius`: ステム外周ボスの半径
+- `baseOffset`: 内側天面へ伸びるステムボスの開始高さ
+- `lowerExtension`: 裏面側へ追加で伸ばす長さ
+- ステム下端の高さは `baseOffset - lowerExtension` です。Cherry プリセットはこの値が 0 になるようにして、キーキャップ底面とステム下端を揃えています。
+- `switchStemLength`: 想定するスイッチ側 MX ステム長。標準値は約 3.7mm です。
+- `socketClearance`: ステム穴の深さに追加する余裕です。標準値は 0.5mm で、有効差し込み長を約 4.2mm にします。
+- `cutDepth`: 十字穴の切削深さ。`switchStemLength + socketClearance` 以上である必要があります。
+- 低い行でも有効差し込み長が不足しないよう、キー内側天面は `baseOffset - lowerExtension + switchStemLength + socketClearance` 以上の高さへ自動調整されます。傾斜行ではステムボス半径分の傾きも補正します。
+- `ribWidth`: ステムサポートリブの幅
+- `ribReference`: ステムサポートリブの高さ基準。`inner_top` はキー内側天面の裏から下方向に配置します。
+- `ribBaseOffset`: `ribReference="base"` の場合の開始高さ。未指定時は `baseOffset` と同じです。
+- `ribHeight`: ステムサポートリブの高さ。`ribReference="inner_top"` では、未指定時に有効差し込み長を侵さない範囲で自動調整されます。
+- `chamfer`: 十字穴周辺の面取り。大きすぎると穴が潰れて見えます。
 
-CQ can export in many formats including STEP and STL. The easiest way to export an STL in CQ-Editor is by selecting the model in the 3D view and then clicking on *Tools > Export as STL*.
+## パラメータ制約
 
-Of course it can be done programmatically and that can make exporting an entire keyboard very easy. The following code exports an STL and a STEP file.
+`opk.keycap()` は、CadQuery の生成途中で壊れやすい条件を先に検査します。
+不正な値は `ValueError` になります。
 
+### 基本寸法
+
+- `unitX`, `unitY`, `base`, `top`, `topX`, `topY`, `height`, `thickness` は有限の数値で、0 より大きい必要があります。
+- `curv`, `bFillet`, `tFillet`, `depth`, `depthX`, `depthY`, `insetX`, `insetY`, `topEdgeFillet`, `wallCurve` は有限の数値で、0 以上です。
+- `curv` は 1.9 を超える場合、従来互換のため 1.9 に丸められます。
+- `angle` は有限の数値です。負の値も行角度として許可します。
+- `topX` / `topY` を省略した場合は `top` が使われます。
+
+### 派生寸法
+
+1u 以外も同じ式で派生寸法を計算します。
+
+```text
+bx = 19.05 * unitX - (19.05 - base)
+by = 19.05 * unitY - (19.05 - base)
+tx = 19.05 * unitX - (19.05 - topX)
+ty = 19.05 * unitY - (19.05 - topY)
 ```
-cap = keycap()
 
-exporters.export(cap, 'keycap.stl', tolerance=0.001, angularTolerance=0.05)
-exporters.export(cap, 'keycap.step')
+以下がすべて正の寸法として残る必要があります。
+
+- 外形: `bx`, `by`, `tx`, `ty`
+- 中間断面: `midx`, `midy`
+- シェル内側: `bx - thickness * 2`, `by - thickness * 2`
+- 中間シェル内側: `midx - thickness * 3`, `midy - thickness * 3`
+- トップシェル内側: `tx - thickness * 2 + 0.5`, `ty - thickness * 2 + 0.5`
+
+`topConfig.outerLimit=False` の場合、中間断面のフィレットは `(tFillet - bFillet) / 3` です。
+そのため `tFillet >= bFillet` が必要です。
+各フィレットは対象断面の短辺の半分未満にしてください。
+
+### `topConfig` の許可値
+
+- `outline`: `opk`, `rounded_rect`
+- `surface`: `opk_spherical`, `spherical`, `cylindrical`, `flat`, `convex`
+- `axis`: `x`, `y`
+- `outerLimit`: `True` または `False`
+
+### `stemConfig` の制約
+
+- 数値パラメータは有限の数値で、0 以上です。
+- `ribHeight` と `ribBaseOffset` は `None` を許可します。
+- `ribReference` は `base` または `inner_top` です。
+- `crossLength > crossHorizontalWidth`
+- `crossLength > crossVerticalWidth`
+- `baseOffset >= lowerExtension`
+- `cutDepth >= switchStemLength + socketClearance`
+
+ステムの有効差し込み長は以下です。
+
+```text
+requiredSocketDepth = switchStemLength + socketClearance
 ```
 
-## Notes / Recommendations
+標準値は `3.7 + 0.5 = 4.2mm` です。
+傾斜行では片側が短く見えるため、ステムボス半径から以下の補正を入れます。
 
-Default angle is 7deg that should be a good starting point for Row 3.
+```text
+stemTiltAllowance = outerRadius * abs(sin(radians(angle)))
+safeSocketTopZ = baseOffset - lowerExtension + requiredSocketDepth + stemTiltAllowance
+```
 
-For spacebars a small angle (0-4deg) is recommended.
+`height` は `safeSocketTopZ` より高い必要があります。
+`ribReference="inner_top"` の場合、リブ高さは以下の範囲に自動で収まります。
 
-Not all fonts will be centered correctly, choose carefully. I'll add some way to better center the legends.
+```text
+maxRibHeight = max(0, innerTopZ - safeSocketTopZ)
+resolvedRibHeight = min(ribHeight, maxRibHeight)  # ribHeight 指定時
+resolvedRibHeight = maxRibHeight                 # ribHeight 未指定時
+```
 
-The code includes an example to use a DXF drawing as legend (check the comments at the end of the keycap function). This will be exposed to the API soon.
+Cherry R3/R4 のように低い行では、有効差し込み長 4.2mm を優先するとリブ高さが 0 になる場合があります。
 
-## TODO
-- add stepped key
-- add ISO Enter
-- ~~add 2U pos-like stabilizers~~
-- ~~add support for logos and graphical legends~~
-- add reinforcement for big keys
-- add more examples
-- output files already supported for 3D printing
-- online editor
-- add secondary/tertiary legends
-- add support for stems other than cherry
-- clean up the code and do things "the python way"
-- better documentation
+### MX ステムまわりの目安
+
+- `switchStemLength`: 3.6-3.8mm 程度
+- `socketClearance`: 0.3-0.6mm 程度
+- `requiredSocketDepth`: 4.0-4.4mm 程度
+- `crossLength`: 4.1-4.3mm 程度
+- `crossHorizontalWidth`, `crossVerticalWidth`: 1.25-1.35mm 程度
+- `outerRadius`: 2.7-3.0mm 程度
+- `chamfer`: 0.05-0.12mm 程度
+
+## 作業用ファイル
+
+実験用のファイルは `work/` に置いています。
+
+- `work/preview_test_key.py`: CQ-Editor で開くメインのプレビュー
+- `work/preview_cherry_key.py`: Cherry R3 風プレビュー
+- `work/preview_all_profiles.py`: 全プロファイルプリセットの一覧プレビュー
+- `work/previews/`: プロファイル別の CQ-Editor プレビュー
+- `work/make_test_key.py`: プリセットから STEP/STL を生成
+- `work/profile_presets.py`: プロファイル近似プリセット
+- `work/profile_reference.md`: プロファイル寸法の参照メモ
+
+CQ-Editor で確認する場合は `work/preview_test_key.py` を開いて Render します。
+全プロファイルを並べて比較する場合は `work/preview_all_profiles.py` を開いて Render します。
+個別に確認する場合は `work/previews/cherry.py` や `work/previews/sa.py` などを開きます。
+
+```python
+PROFILE = "cherry_r3"
+```
+
+上記を書き換えることで、`profile_presets.py` 内の別プロファイルを試せます。
+
+## プリセット
+
+`work/profile_presets.py` には以下の近似プリセットがあります。
+
+- `dsa_uniform`
+- `xda_uniform`
+- `kam_uniform`
+- `cherry_r1`, `cherry_r2`, `cherry_r3`, `cherry_r4`
+- `oem_mid`
+- `sa_r1`, `sa_r2`, `sa_r3`, `sa_r4`
+- `dcs_r1`, `dcs_r2`, `dcs_r3`, `dcs_r4`
+- `dss_r1`, `dss_r2`, `dss_r3`, `dss_r4`
+- `kat_mid`
+
+これらは商用プロファイルの完全な CAD 再現ではなく、OPK 上で形状差を比較するための近似値です。
+
+## 既存サンプル
+
+既存の一括生成サンプルもそのまま使えます。
+
+```powershell
+.\.venv\Scripts\python.exe generate_exports.py
+```
+
+既存の `export/` にはサンプルの STEP/STL が含まれています。
+
+## テスト
+
+パラメータ制約とプリセットの整合性は `unittest` で確認します。
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests
+```
+
+## 注意点
+
+- このリポジトリは実験的な CAD スクリプトです。
+- Cherry/OEM/DCS は本来 cylindrical top ですが、OPK の内部構造上、完全再現ではありません。
+- CadQuery の fillet は形状によって失敗することがあります。このフォークではトップエッジフィレットが失敗した場合、小さい半径へフォールバックし、それでも失敗する場合はフィレットなしで続行します。
+- `STEPPED` キーや ISO Enter はまだ未対応です。
+
+## ライセンス
+
+Apache License 2.0。
+元リポジトリ: https://github.com/cubiq/OPK
