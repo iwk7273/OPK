@@ -66,6 +66,7 @@ cap = opk.keycap(
         "topEdgeFillet": 0.35,
         "outerLimit": True,
         "wallCurve": 0.0,
+        "roofThickness": None,
     },
 )
 ```
@@ -99,8 +100,8 @@ cap = opk.keycap(
     stemConfig={
         "outerRadius": 2.85,
         "crossLength": 4.25,
-        "crossHorizontalWidth": 1.30,
-        "crossVerticalWidth": 1.30,
+        "crossHorizontalWidth": 1.25,
+        "crossVerticalWidth": 1.25,
         "baseOffset": 2.0,
         "lowerExtension": 1.4,
         "cutDepth": 4.6,
@@ -182,7 +183,9 @@ ty = 19.05 * unitY - (19.05 - topY)
 - `ribReference` は `base` または `inner_top` です。
 - `crossLength > crossHorizontalWidth`
 - `crossLength > crossVerticalWidth`
-- `baseOffset >= lowerExtension`
+- `baseOffset` and `lowerExtension` must be >= 0. `lowerExtension` may exceed
+  `baseOffset` when a profile intentionally lets the stem boss extend below
+  the skirt bottom.
 - `cutDepth >= switchStemLength + socketClearance`
 
 ステムの有効差し込み長は以下です。

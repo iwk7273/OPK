@@ -12,8 +12,10 @@ from cadquery import exporters
 from profile_presets import PROFILE_PRESETS
 
 
-PROFILE = "cherry_r3"
-LEGEND = ""
+PROFILE = "original_cherry_r3"
+LOGO_DXF = Path(r"C:\Users\iwkno\Documents\keyboard\Logo\New\ontherock_logo_new_2_opk.dxf")
+LEGEND = str(LOGO_DXF)
+LEGEND_DEPTH = -0.45
 UNIT_X = 1
 UNIT_Y = 1
 CONVEX = False
@@ -24,7 +26,7 @@ def main() -> None:
     out_dir = Path(__file__).resolve().parent / "out" / PROFILE
     out_dir.mkdir(parents=True, exist_ok=True)
 
-    legend_str = LEGEND or "blc"
+    legend_str = Path(LEGEND).stem if LEGEND else "blc"
     convex_str = "_convex" if CONVEX else ""
     unit_str = str(UNIT_X).replace(".", "-")
     export_base = out_dir / f"{PROFILE}_{unit_str}u_{legend_str}{convex_str}"
@@ -34,6 +36,7 @@ def main() -> None:
         unitY=UNIT_Y,
         convex=CONVEX,
         legend=LEGEND,
+        legendDepth=LEGEND_DEPTH,
         fontsize=8,
         **preset,
     )

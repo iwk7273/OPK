@@ -38,6 +38,7 @@ _TOP_CONFIG_KEYS = {
     "topEdgeFillet",
     "outerLimit",
     "wallCurve",
+    "roofThickness",
 }
 
 _STEM_CONFIG_KEYS = {
@@ -135,6 +136,7 @@ def _normalize_top_config(topConfig, depth, convex):
         "topEdgeFillet": _number_config(config, "topEdgeFillet", 0.6),
         "outerLimit": _bool_config(config, "outerLimit", False),
         "wallCurve": _number_config(config, "wallCurve", 0.0),
+        "roofThickness": _number_config(config, "roofThickness", None),
     }
 
     for key in ("depth", "insetX", "insetY", "topEdgeFillet", "wallCurve"):
@@ -143,6 +145,8 @@ def _normalize_top_config(topConfig, depth, convex):
     for key in ("depthX", "depthY"):
         if normalized[key] is not None and normalized[key] < 0:
             raise ValueError(f"topConfig.{key} must be >= 0")
+    if normalized["roofThickness"] is not None and normalized["roofThickness"] <= 0:
+        raise ValueError("topConfig.roofThickness must be > 0")
 
     return normalized
 
@@ -157,8 +161,8 @@ def _normalize_stem_config(stemConfig):
     normalized = {
         "outerRadius": _number_config(config, "outerRadius", 2.85, "stemConfig"),
         "crossLength": _number_config(config, "crossLength", 4.25, "stemConfig"),
-        "crossHorizontalWidth": _number_config(config, "crossHorizontalWidth", 1.30, "stemConfig"),
-        "crossVerticalWidth": _number_config(config, "crossVerticalWidth", 1.30, "stemConfig"),
+        "crossHorizontalWidth": _number_config(config, "crossHorizontalWidth", 1.25, "stemConfig"),
+        "crossVerticalWidth": _number_config(config, "crossVerticalWidth", 1.25, "stemConfig"),
         "baseOffset": _number_config(config, "baseOffset", 4.5, "stemConfig"),
         "lowerExtension": _number_config(config, "lowerExtension", 0.6, "stemConfig"),
         "cutDepth": _number_config(config, "cutDepth", 4.6, "stemConfig"),
@@ -185,8 +189,6 @@ def _normalize_stem_config(stemConfig):
         raise ValueError("stemConfig.crossLength must be larger than crossHorizontalWidth")
     if normalized["crossLength"] <= normalized["crossVerticalWidth"]:
         raise ValueError("stemConfig.crossLength must be larger than crossVerticalWidth")
-    if normalized["baseOffset"] < normalized["lowerExtension"]:
-        raise ValueError("stemConfig.baseOffset must be >= lowerExtension")
     required_socket_depth = normalized["switchStemLength"] + normalized["socketClearance"]
     if normalized["cutDepth"] < required_socket_depth:
         raise ValueError(
@@ -314,18 +316,51 @@ def _resolve_keycap_dimensions(
     }
 
 
-def _resolve_stem_geometry(stemConfig, height, angle):
+def _top_surface_depth(topConfig):
+    if topConfig is None:
+        return 0.0
+
+    surface = topConfig["surface"]
+    if surface == "spherical":
+        depth_y = topConfig["depthY"] if topConfig["depthY"] is not None else topConfig["depth"]
+        depth_x = topConfig["depthX"] if topConfig["depthX"] is not None else depth_y * 0.65
+        return max(depth_x, depth_y)
+    if surface in {"opk_spherical", "cylindrical"}:
+        return topConfig["depth"]
+    return 0.0
+
+
+def _resolve_stem_geometry(stemConfig, height, angle, topConfig=None):
     height = _positive_number(height, "height")
     angle = _require_number(angle, "angle")
     stem_floor = stemConfig["baseOffset"] - stemConfig["lowerExtension"]
     required_socket_depth = stemConfig["switchStemLength"] + stemConfig["socketClearance"]
     stem_tilt_allowance = stemConfig["outerRadius"] * abs(math.sin(math.radians(angle)))
     safe_socket_top_z = stem_floor + required_socket_depth + stem_tilt_allowance
-    inner_top_z = max(height - _INNER_TOP_LEGACY_MARGIN, safe_socket_top_z)
+    surface_depth = _top_surface_depth(topConfig)
+    target_roof_thickness = topConfig.get("roofThickness") if topConfig else None
+    inner_top_margin = _INNER_TOP_LEGACY_MARGIN
+    if target_roof_thickness is not None:
+        inner_top_margin = target_roof_thickness + surface_depth
+    inner_top_z = max(height - inner_top_margin, safe_socket_top_z)
     if inner_top_z >= height:
         raise ValueError(
             "Keycap is too low for the configured MX stem socket depth; "
             "reduce switchStemLength/socketClearance/cutDepth requirements or increase height"
+        )
+    actual_roof_thickness = height - inner_top_z - surface_depth
+    if target_roof_thickness is not None and actual_roof_thickness <= 0:
+        raise ValueError(
+            "Keycap top is too thin for the configured top surface depth; "
+            "reduce topConfig depth or increase height"
+        )
+    if (
+        target_roof_thickness is not None
+        and actual_roof_thickness < target_roof_thickness - 1e-9
+    ):
+        raise ValueError(
+            "Keycap is too low for topConfig.roofThickness and the configured MX stem socket depth; "
+            "increase height or reduce the socket depth requirements"
         )
 
     max_rib_height = max(0, inner_top_z - safe_socket_top_z)
@@ -342,6 +377,9 @@ def _resolve_stem_geometry(stemConfig, height, angle):
         "safeSocketTopZ": safe_socket_top_z,
         "innerTopZ": inner_top_z,
         "innerTopMargin": height - inner_top_z,
+        "surfaceDepth": surface_depth,
+        "targetRoofThickness": target_roof_thickness,
+        "actualRoofThickness": actual_roof_thickness,
         "maxRibHeight": max_rib_height,
         "resolvedRibHeight": resolved_rib_height,
     }
@@ -525,6 +563,246 @@ def _fillet_top_edges(shape, radius):
     return shape
 
 
+def _usable_dxf_faces(workplane):
+    faces = []
+    for shape in workplane.objects:
+        try:
+            if shape.ShapeType() != "Face" or not shape.isValid():
+                continue
+            bb = shape.BoundingBox()
+            area = shape.Area()
+        except Exception:
+            continue
+
+        box_area = bb.xlen * bb.ylen
+        if bb.xlen <= 0.02 or bb.ylen <= 0.02 or area <= 0.001:
+            continue
+        if box_area <= 0 or area / box_area <= 0.01:
+            continue
+        faces.append(shape)
+    return faces
+
+
+def _clean_dxf_contour(points, tolerance=1e-6):
+    cleaned = []
+    for point in points:
+        if (
+            not cleaned
+            or math.hypot(cleaned[-1][0] - point[0], cleaned[-1][1] - point[1]) > tolerance
+        ):
+            cleaned.append(point)
+
+    if (
+        len(cleaned) > 1
+        and math.hypot(cleaned[0][0] - cleaned[-1][0], cleaned[0][1] - cleaned[-1][1])
+        <= tolerance
+    ):
+        cleaned.pop()
+
+    return cleaned
+
+
+def _polygon_area(points):
+    area = 0.0
+    for index, point in enumerate(points):
+        next_point = points[(index + 1) % len(points)]
+        area += point[0] * next_point[1] - next_point[0] * point[1]
+    return area / 2.0
+
+
+def _dxf_contour_bounds(points):
+    return (
+        min(point[0] for point in points),
+        max(point[0] for point in points),
+        min(point[1] for point in points),
+        max(point[1] for point in points),
+    )
+
+
+def _bounds_contain(outer, inner, tolerance=1e-6):
+    return (
+        outer[0] <= inner[0] + tolerance
+        and outer[1] >= inner[1] - tolerance
+        and outer[2] <= inner[2] + tolerance
+        and outer[3] >= inner[3] - tolerance
+    )
+
+
+def _point_on_segment(point, start, end, tolerance=1e-6):
+    cross = (
+        (end[0] - start[0]) * (point[1] - start[1])
+        - (end[1] - start[1]) * (point[0] - start[0])
+    )
+    if abs(cross) > tolerance:
+        return False
+
+    return (
+        min(start[0], end[0]) - tolerance <= point[0] <= max(start[0], end[0]) + tolerance
+        and min(start[1], end[1]) - tolerance <= point[1] <= max(start[1], end[1]) + tolerance
+    )
+
+
+def _point_in_polygon(point, polygon):
+    for index, start in enumerate(polygon):
+        end = polygon[(index + 1) % len(polygon)]
+        if _point_on_segment(point, start, end):
+            return True
+
+    x, y = point
+    inside = False
+    for index, start in enumerate(polygon):
+        end = polygon[(index + 1) % len(polygon)]
+        if (start[1] > y) != (end[1] > y):
+            intersection_x = (
+                (end[0] - start[0]) * (y - start[1]) / (end[1] - start[1]) + start[0]
+            )
+            if intersection_x > x:
+                inside = not inside
+    return inside
+
+
+def _contour_inside(inner, outer, inner_bounds, outer_bounds):
+    if not _bounds_contain(outer_bounds, inner_bounds):
+        return False
+    return all(_point_in_polygon(point, outer) for point in inner)
+
+
+def _dxf_wire(points):
+    return cq.Wire.makePolygon([cq.Vector(point[0], point[1], 0) for point in points], close=True)
+
+
+def _dxf_lwpolyline_faces(path):
+    try:
+        import ezdxf
+    except ImportError:
+        return []
+
+    try:
+        doc = ezdxf.readfile(path)
+    except Exception:
+        return []
+
+    contours = []
+    for entity in doc.modelspace():
+        if entity.dxftype() != "LWPOLYLINE" or not entity.closed:
+            continue
+        points = _clean_dxf_contour(
+            [(float(point[0]), float(point[1])) for point in entity.get_points("xy")]
+        )
+        if len(points) < 3:
+            continue
+        area = _polygon_area(points)
+        if abs(area) <= 1e-6:
+            continue
+        contours.append(
+            {
+                "points": points,
+                "area": area,
+                "bounds": _dxf_contour_bounds(points),
+                "parent": None,
+                "depth": None,
+            }
+        )
+
+    if not contours:
+        return []
+
+    for index, contour in enumerate(contours):
+        candidates = []
+        for other_index, other in enumerate(contours):
+            if index == other_index or abs(other["area"]) <= abs(contour["area"]):
+                continue
+            if _contour_inside(
+                contour["points"],
+                other["points"],
+                contour["bounds"],
+                other["bounds"],
+            ):
+                candidates.append(other_index)
+        if candidates:
+            contour["parent"] = min(candidates, key=lambda candidate: abs(contours[candidate]["area"]))
+
+    def resolve_depth(index):
+        contour = contours[index]
+        if contour["depth"] is not None:
+            return contour["depth"]
+        if contour["parent"] is None:
+            contour["depth"] = 0
+        else:
+            contour["depth"] = resolve_depth(contour["parent"]) + 1
+        return contour["depth"]
+
+    for index in range(len(contours)):
+        resolve_depth(index)
+
+    def is_hole(contour):
+        parent = contour["parent"]
+        return parent is not None and contour["area"] * contours[parent]["area"] < 0
+
+    faces = []
+    for index, contour in enumerate(contours):
+        if is_hole(contour):
+            continue
+        hole_wires = []
+        for other_index, other in enumerate(contours):
+            if other["parent"] == index and other["area"] * contour["area"] < 0:
+                hole_wires.append(_dxf_wire(other["points"]))
+
+        try:
+            face = cq.Face.makeFromWires(_dxf_wire(contour["points"]), hole_wires)
+        except Exception:
+            continue
+        if face.isValid():
+            faces.append(face)
+
+    return faces
+
+
+def _make_dxf_legend_parts(path, height, angle, cut_depth=4.0, top_clearance=1.0):
+    dxf_faces = _dxf_lwpolyline_faces(path)
+    if dxf_faces:
+        parts = [
+            (
+                cq.Workplane("XY")
+                .add(face)
+                .extrude(-cut_depth, combine=False)
+                .translate((0, 0, height + top_clearance))
+                .rotateAboutCenter((1, 0, 0), angle)
+            )
+            for face in dxf_faces
+        ]
+        combined = cq.Compound.makeCompound([part.val() for part in parts])
+        bb = combined.BoundingBox()
+        return [part.translate((-bb.center.x, -bb.center.y, 0)) for part in parts]
+
+    dxf_legend = cq.importers.importDXF(path)
+    dxf_faces = _usable_dxf_faces(dxf_legend)
+    if not dxf_faces:
+        legend = (
+            dxf_legend
+            .wires().toPending()
+            .extrude(-cut_depth, combine=False)
+            .translate((0, 0, height + top_clearance))
+            .rotateAboutCenter((1, 0, 0), angle)
+        )
+        bb = legend.val().BoundingBox()
+        return [legend.translate((-bb.center.x, -bb.center.y, 0))]
+
+    parts = [
+        (
+            cq.Workplane("XY")
+            .add(face)
+            .extrude(-cut_depth, combine=False)
+            .translate((0, 0, height + top_clearance))
+            .rotateAboutCenter((1, 0, 0), angle)
+        )
+        for face in dxf_faces
+    ]
+    combined = cq.Compound.makeCompound([part.val() for part in parts])
+    bb = combined.BoundingBox()
+    return [part.translate((-bb.center.x, -bb.center.y, 0)) for part in parts]
+
+
 def keycap(
     unitX: float = 1,           # keycap size in unit. Standard sizes: 1, 1.25, 1.5, ...
     unitY: float = 1,
@@ -566,7 +844,7 @@ def keycap(
         thickness=thickness,
         topConfig=topConfig,
     )
-    stem_geometry = _resolve_stem_geometry(stemConfig, dims["height"], dims["angle"])
+    stem_geometry = _resolve_stem_geometry(stemConfig, dims["height"], dims["angle"], topConfig)
 
     unitX = dims["unitX"]
     unitY = dims["unitY"]
@@ -807,18 +1085,26 @@ def keycap(
             fontPath = font
             font = ''
 
+        dxf_legend_parts = None
         if legend.endswith('.dxf'):
-            legend = (
-                cq.importers
-                .importDXF(legend)
-                .wires().toPending()
-                .extrude(-4)
-                .translate((0,0,height+1))
-                .rotateAboutCenter((1,0,0), angle)
-            )
-            # center the legend
-            bb = legend.val().BoundingBox()
-            legend = legend.translate((-bb.center.x, -bb.center.y, 0))
+            if legendDepth < 0:
+                dxf_depth = abs(legendDepth) + max(
+                    topConfig["depth"],
+                    topConfig["depthX"] or 0,
+                    topConfig["depthY"] or 0,
+                ) + 0.2
+                dxf_legend_parts = _make_dxf_legend_parts(
+                    legend,
+                    height,
+                    angle,
+                    cut_depth=dxf_depth,
+                    top_clearance=0.05,
+                )
+            else:
+                dxf_legend_parts = _make_dxf_legend_parts(legend, height, angle)
+                legend = cq.Workplane("XY").add(
+                    cq.Compound.makeCompound([part.val() for part in dxf_legend_parts])
+                )
         else:
             legend = (
                 cq.Workplane("XY").transformed(offset=cq.Vector(0, 0, height+1), rotate=cq.Vector(angle, 0, 0))
@@ -829,11 +1115,15 @@ def keycap(
             legend = legend.translate((-bb.center.x, 0, 0))
         
         if legendDepth < 0:
-            legend = legend - keycap
-            legend = legend.translate((0,0,legendDepth))
-            keycap = keycap - legend
-            if scoop is not None:
-                legend = legend - scoop      # this can be used to export the legend for 2 colors 3D printing
+            if dxf_legend_parts is not None:
+                for part in dxf_legend_parts:
+                    keycap = keycap - part
+            else:
+                legend = legend - keycap
+                legend = legend.translate((0,0,legendDepth))
+                keycap = keycap - legend
+                if scoop is not None:
+                    legend = legend - scoop      # this can be used to export the legend for 2 colors 3D printing
         else:
             if scoop is not None:
                 scoop = scoop.translate((0,0,legendDepth))

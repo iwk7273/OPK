@@ -33,6 +33,9 @@ class ParameterConstraintTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "topConfig.wallCurve"):
             opk._normalize_top_config({"wallCurve": -0.1}, 1.0, False)
 
+        with self.assertRaisesRegex(ValueError, "topConfig.roofThickness"):
+            opk._normalize_top_config({"roofThickness": 0}, 1.0, False)
+
     def test_keycap_dimensions_reject_shell_breaking_values(self):
         top_config = opk._normalize_top_config(None, 2.8, False)
 
@@ -105,13 +108,17 @@ class ParameterConstraintTests(unittest.TestCase):
                 }
             )
 
-        with self.assertRaisesRegex(ValueError, "baseOffset"):
-            opk._normalize_stem_config(
-                {
-                    "baseOffset": 1.0,
-                    "lowerExtension": 1.4,
-                }
-            )
+        stem = opk._normalize_stem_config(
+            {
+                "baseOffset": 1.4,
+                "lowerExtension": 1.9,
+                "switchStemLength": 3.3,
+                "socketClearance": 0.4,
+                "cutDepth": 3.7,
+            }
+        )
+        geometry = opk._resolve_stem_geometry(stem, height=6.1, angle=0)
+        self.assertTrue(math.isclose(geometry["stemFloor"], -0.5, abs_tol=1e-9))
 
     def test_stem_geometry_rejects_caps_too_low_for_socket(self):
         stem = opk._normalize_stem_config(
@@ -147,16 +154,105 @@ class ParameterConstraintTests(unittest.TestCase):
                     topConfig=top_config,
                 )
                 stem = opk._normalize_stem_config(preset["stemConfig"])
-                geometry = opk._resolve_stem_geometry(stem, dims["height"], dims["angle"])
+                geometry = opk._resolve_stem_geometry(stem, dims["height"], dims["angle"], top_config)
                 low_side_depth = (
                     geometry["innerTopZ"]
                     - geometry["stemTiltAllowance"]
                     - geometry["stemFloor"]
                 )
 
-                self.assertGreaterEqual(geometry["requiredSocketDepth"], 4.2 - 1e-9)
+                minimum_socket_depth = 3.7 if name.startswith("original_low_") else 4.2
+                self.assertGreaterEqual(
+                    geometry["requiredSocketDepth"],
+                    minimum_socket_depth - 1e-9,
+                )
                 self.assertGreaterEqual(low_side_depth, geometry["requiredSocketDepth"] - 1e-9)
                 self.assertLess(geometry["innerTopZ"], dims["height"])
+                if geometry["targetRoofThickness"] is not None:
+                    self.assertTrue(
+                        math.isclose(
+                            geometry["actualRoofThickness"],
+                            geometry["targetRoofThickness"],
+                            abs_tol=1e-9,
+                        )
+                    )
+
+    def test_original_profile_roof_thickness_is_3_0mm(self):
+        profile_names = [f"original_cherry_r{row}" for row in range(1, 5)]
+        profile_names.append("original_thumb")
+        for name in profile_names:
+            with self.subTest(profile=name):
+                preset = PROFILE_PRESETS[name]
+                top_config = opk._normalize_top_config(preset["topConfig"], preset["depth"], False)
+                stem = opk._normalize_stem_config(preset["stemConfig"])
+                geometry = opk._resolve_stem_geometry(
+                    stem,
+                    preset["height"],
+                    preset["angle"],
+                    top_config,
+                )
+
+                self.assertTrue(
+                    math.isclose(geometry["actualRoofThickness"], 3.0, abs_tol=1e-9)
+                )
+
+    def test_original_thumb_units_generate(self):
+        preset = PROFILE_PRESETS["original_thumb"]
+        for unit_x in (1.0, 1.25, 2.25):
+            with self.subTest(unit_x=unit_x):
+                cap = opk.keycap(unitX=unit_x, legend="", **preset)
+                bb = cap.val().BoundingBox()
+                self.assertGreater(bb.xlen, 0)
+                self.assertGreater(bb.ylen, 0)
+                self.assertGreater(bb.zlen, 0)
+
+    def test_original_profiles_disable_stem_ribs(self):
+        profile_names = [f"original_cherry_r{row}" for row in range(1, 5)]
+        profile_names.append("original_thumb")
+        for name in profile_names:
+            with self.subTest(profile=name):
+                self.assertEqual(PROFILE_PRESETS[name]["stemConfig"]["ribWidth"], 0)
+
+    def test_original_profiles_use_tighter_stem_socket(self):
+        profile_names = [f"original_cherry_r{row}" for row in range(1, 5)]
+        profile_names.append("original_thumb")
+        for name in profile_names:
+            with self.subTest(profile=name):
+                stem_config = PROFILE_PRESETS[name]["stemConfig"]
+                self.assertEqual(stem_config["crossLength"], 4.10)
+                self.assertEqual(stem_config["crossHorizontalWidth"], 1.20)
+                self.assertEqual(stem_config["crossVerticalWidth"], 1.10)
+                self.assertEqual(stem_config["chamfer"], 0.04)
+
+    def test_original_low_profiles_use_3_7mm_socket_depth(self):
+        profile_names = [f"original_low_r{row}" for row in range(1, 5)]
+        profile_names.append("original_low_thumb")
+        for name in profile_names:
+            with self.subTest(profile=name):
+                stem_config = PROFILE_PRESETS[name]["stemConfig"]
+                self.assertEqual(stem_config["switchStemLength"], 3.3)
+                self.assertEqual(stem_config["socketClearance"], 0.4)
+                self.assertEqual(stem_config["cutDepth"], 3.7)
+                self.assertTrue(
+                    math.isclose(
+                        stem_config["baseOffset"] - stem_config["lowerExtension"],
+                        -0.5,
+                        abs_tol=1e-9,
+                    )
+                )
+                self.assertTrue(
+                    math.isclose(
+                        stem_config["switchStemLength"]
+                        + stem_config["baseOffset"]
+                        - stem_config["lowerExtension"],
+                        2.8,
+                        abs_tol=1e-9,
+                    )
+                )
+                self.assertEqual(stem_config["crossLength"], 4.10)
+                self.assertEqual(stem_config["crossHorizontalWidth"], 1.20)
+                self.assertEqual(stem_config["crossVerticalWidth"], 1.10)
+                self.assertEqual(stem_config["chamfer"], 0)
 
     def test_inner_top_rib_height_is_clamped_to_available_space(self):
         cherry_r1 = PROFILE_PRESETS["cherry_r1"]

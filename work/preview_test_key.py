@@ -11,8 +11,10 @@ import opk
 from profile_presets import PROFILE_PRESETS
 
 
-PROFILE = "cherry_r3"
-LEGEND = ""
+PROFILE = "original_cherry_r3"
+LOGO_DXF = Path(r"C:\Users\iwkno\Documents\keyboard\Logo\New\ontherock_logo_new_2_opk.dxf")
+LEGEND = str(LOGO_DXF)
+LEGEND_DEPTH = -0.45
 UNIT_X = 1
 UNIT_Y = 1
 CONVEX = False
@@ -24,10 +26,11 @@ result_key = opk.keycap(
     unitY=UNIT_Y,
     convex=CONVEX,
     legend=LEGEND,
+    legendDepth=LEGEND_DEPTH,
     **preset,
 )
 
 if "show_object" in globals():
-    show_object(result_key, name=f"{PROFILE}_1u_blank")
+    show_object(result_key, name=f"{PROFILE}_1u_logo")
 else:
-    print(f"Preview this file in CQ-Editor to see {PROFILE}_1u_blank.")
+    print(f"Preview this file in CQ-Editor to see {PROFILE}_1u_logo.")
