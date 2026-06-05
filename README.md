@@ -11,7 +11,7 @@ DSA/SA 風の球面トップだけでなく、Cherry/OEM/DCS 風の cylindrical 
 Python 3.11 の仮想環境を使います。
 
 ```powershell
-cd C:\Users\iwkno\Documents\keyboard\meteorite40_ZMK\firmware\OPK
+cd C:\Users\iwkno\Documents\keyboard\meteorite40_ZMK\keycap\OPK
 py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install --only-binary=:all: cadquery
