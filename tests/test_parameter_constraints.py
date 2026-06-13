@@ -178,8 +178,8 @@ class ParameterConstraintTests(unittest.TestCase):
                     )
 
     def test_original_profile_roof_thickness_is_3_0mm(self):
-        profile_names = [f"original_cherry_r{row}" for row in range(1, 5)]
-        profile_names.append("original_thumb")
+        profile_names = [f"original_high_r{row}" for row in range(1, 5)]
+        profile_names.append("original_high_thumb")
         for name in profile_names:
             with self.subTest(profile=name):
                 preset = PROFILE_PRESETS[name]
@@ -196,8 +196,8 @@ class ParameterConstraintTests(unittest.TestCase):
                     math.isclose(geometry["actualRoofThickness"], 3.0, abs_tol=1e-9)
                 )
 
-    def test_original_thumb_units_generate(self):
-        preset = PROFILE_PRESETS["original_thumb"]
+    def test_original_high_thumb_units_generate(self):
+        preset = PROFILE_PRESETS["original_high_thumb"]
         for unit_x in (1.0, 1.25, 2.25):
             with self.subTest(unit_x=unit_x):
                 cap = opk.keycap(unitX=unit_x, legend="", **preset)
@@ -207,15 +207,15 @@ class ParameterConstraintTests(unittest.TestCase):
                 self.assertGreater(bb.zlen, 0)
 
     def test_original_profiles_disable_stem_ribs(self):
-        profile_names = [f"original_cherry_r{row}" for row in range(1, 5)]
-        profile_names.append("original_thumb")
+        profile_names = [f"original_high_r{row}" for row in range(1, 5)]
+        profile_names.append("original_high_thumb")
         for name in profile_names:
             with self.subTest(profile=name):
                 self.assertEqual(PROFILE_PRESETS[name]["stemConfig"]["ribWidth"], 0)
 
     def test_original_profiles_use_tighter_stem_socket(self):
-        profile_names = [f"original_cherry_r{row}" for row in range(1, 5)]
-        profile_names.append("original_thumb")
+        profile_names = [f"original_high_r{row}" for row in range(1, 5)]
+        profile_names.append("original_high_thumb")
         for name in profile_names:
             with self.subTest(profile=name):
                 stem_config = PROFILE_PRESETS[name]["stemConfig"]
@@ -223,6 +223,18 @@ class ParameterConstraintTests(unittest.TestCase):
                 self.assertEqual(stem_config["crossHorizontalWidth"], 1.20)
                 self.assertEqual(stem_config["crossVerticalWidth"], 1.10)
                 self.assertEqual(stem_config["chamfer"], 0.04)
+
+    def test_original_high_compatibility_aliases_remain(self):
+        aliases = {
+            "original_cherry_r1": "original_high_r1",
+            "original_cherry_r2": "original_high_r2",
+            "original_cherry_r3": "original_high_r3",
+            "original_cherry_r4": "original_high_r4",
+            "original_thumb": "original_high_thumb",
+        }
+        for old_name, new_name in aliases.items():
+            with self.subTest(alias=old_name):
+                self.assertIs(PROFILE_PRESETS[old_name], PROFILE_PRESETS[new_name])
 
     def test_original_low_profiles_use_3_7mm_socket_depth(self):
         profile_names = [f"original_low_r{row}" for row in range(1, 5)]
@@ -255,18 +267,29 @@ class ParameterConstraintTests(unittest.TestCase):
                 self.assertEqual(stem_config["chamfer"], 0)
 
     def test_inner_top_rib_height_is_clamped_to_available_space(self):
-        cherry_r1 = PROFILE_PRESETS["cherry_r1"]
-        stem_config = dict(cherry_r1["stemConfig"])
+        high_r1 = PROFILE_PRESETS["original_high_r1"]
+        stem_config = dict(high_r1["stemConfig"])
         stem_config["ribHeight"] = 10.0
         stem = opk._normalize_stem_config(stem_config)
-        geometry = opk._resolve_stem_geometry(stem, cherry_r1["height"], cherry_r1["angle"])
+        top_config = opk._normalize_top_config(high_r1["topConfig"], high_r1["depth"], False)
+        geometry = opk._resolve_stem_geometry(
+            stem,
+            high_r1["height"],
+            high_r1["angle"],
+            top_config,
+        )
 
         self.assertGreater(geometry["maxRibHeight"], 0)
         self.assertTrue(math.isclose(geometry["resolvedRibHeight"], geometry["maxRibHeight"]))
 
-        cherry_r4 = PROFILE_PRESETS["cherry_r4"]
-        stem = opk._normalize_stem_config(cherry_r4["stemConfig"])
-        geometry = opk._resolve_stem_geometry(stem, cherry_r4["height"], cherry_r4["angle"])
+        stem = opk._normalize_stem_config(
+            {
+                "baseOffset": 1.4,
+                "lowerExtension": 1.4,
+                "ribReference": "inner_top",
+            }
+        )
+        geometry = opk._resolve_stem_geometry(stem, height=4.21, angle=0)
         self.assertEqual(geometry["resolvedRibHeight"], 0)
 
 

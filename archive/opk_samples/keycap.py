@@ -1,5 +1,5 @@
 """
-Simplest OPK Example to generate one key
+Simplest programmatic-keycap example to generate one key
 
 Uncomment the exporters to save the model locally
 """

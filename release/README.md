@@ -1,15 +1,15 @@
 # Release Outputs
 
-完成版として残す STEP/STL/preview/manifest を置く場所です。
+完成版として残す STEP/STL/preview/manifest だけを置く場所です。
 
-一時出力は `out/` または `work/out/` を使い、コミット対象にする完成データだけをここへコピーします。バージョンごとにディレクトリを分けると、生成条件と成果物の対応を追いやすくなります。
+通常の生成物は `out/original/high/` または `out/original/low/` に出力します。
+コミット対象にする完成データだけ、意図が分かるバージョン名を付けてここへコピーします。
 
 ```text
 release/
-└─ original/
-   └─ v0.1/
-      ├─ STEP/
-      ├─ STL/
-      ├─ preview/
-      └─ manifest.json
+  original/
+    v0.1/
+      high/
+      low/
+      manifest.txt
 ```
