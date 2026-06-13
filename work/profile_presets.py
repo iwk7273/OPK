@@ -1,8 +1,4 @@
-"""Original High/Low profile presets used by the keycap generator.
-
-The public OPK default remains in ``opk.keycap()``. These presets are only
-the tuned original keycap variants used by the scripts under ``work/original``.
-"""
+"""High/Low profile presets used by the keycap generator."""
 
 
 def _preset(
@@ -173,15 +169,3 @@ PROFILE_PRESETS = {
     "original_low_r4": _original_low(height=6.4, angle=-6),
     "original_low_thumb": _original_low(height=6.4, angle=6),
 }
-
-
-# Compatibility aliases for scripts or notes that still use the previous names.
-PROFILE_PRESETS.update(
-    {
-        "original_cherry_r1": PROFILE_PRESETS["original_high_r1"],
-        "original_cherry_r2": PROFILE_PRESETS["original_high_r2"],
-        "original_cherry_r3": PROFILE_PRESETS["original_high_r3"],
-        "original_cherry_r4": PROFILE_PRESETS["original_high_r4"],
-        "original_thumb": PROFILE_PRESETS["original_high_thumb"],
-    }
-)

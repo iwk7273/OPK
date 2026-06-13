@@ -4,10 +4,9 @@ import shutil
 import sys
 
 
-ORIGINAL_DIR = Path(__file__).resolve().parent
-WORK_DIR = ORIGINAL_DIR.parent
+WORK_DIR = Path(__file__).resolve().parent
 OPK_ROOT = WORK_DIR.parent
-for path in (ORIGINAL_DIR, WORK_DIR, OPK_ROOT):
+for path in (WORK_DIR, OPK_ROOT):
     sys.path.insert(0, str(path))
 
 import cadquery as cq
@@ -17,7 +16,7 @@ from layout import build_keys, original_rows
 from legend_assets import ensure_original_legend_assets
 
 
-OUT_ROOT = OPK_ROOT / "out" / "original"
+OUT_ROOT = OPK_ROOT / "out"
 TOLERANCE = 0.001
 ANGULAR_TOLERANCE = 0.05
 ROW_STL_NAMES = {
@@ -26,6 +25,10 @@ ROW_STL_NAMES = {
     2: "r3",
     3: "thumb_r1",
     4: "thumb_r2",
+}
+ROW_STL_SEPARATE_KEYS = {
+    "diamond_left": "mouse",
+    "diamond_right": "mouse",
 }
 
 
@@ -39,7 +42,7 @@ def reset_out_dir(variant):
     out_dir = _variant_out_dir(variant).resolve()
     out_root = OUT_ROOT.resolve()
     if out_dir != out_root and out_root not in out_dir.parents:
-        raise RuntimeError(f"Refusing to clean output outside out/original: {out_dir}")
+        raise RuntimeError(f"Refusing to clean output outside out: {out_dir}")
     if out_dir.exists():
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -71,19 +74,43 @@ def export_compound(keys, path):
     return path
 
 
-def export_row_stls(out_dir, keys):
+def _key_row_index(name):
+    return int(name.split("_", 1)[0])
+
+
+def _key_item_name(name):
+    return name.split("_", 2)[2]
+
+
+def build_row_stl_groups(keys):
     grouped = {row_index: [] for row_index in ROW_STL_NAMES}
+    separate = {row_index: {} for row_index in ROW_STL_NAMES}
     for name, key in keys:
-        row_index = int(name.split("_", 1)[0])
+        row_index = _key_row_index(name)
         if row_index not in grouped:
             raise ValueError(f"Missing row STL name for row index {row_index}: {name}")
+
+        item_name = _key_item_name(name)
+        separate_name = ROW_STL_SEPARATE_KEYS.get(item_name)
+        if separate_name:
+            separate[row_index].setdefault(separate_name, []).append((name, key))
+            continue
+
         grouped[row_index].append((name, key))
 
-    row_paths = []
+    row_groups = []
     for row_index, row_name in ROW_STL_NAMES.items():
         row_keys = grouped[row_index]
         if row_keys:
-            row_paths.append(export_compound(row_keys, out_dir / "row_stl" / f"{row_name}.stl"))
+            row_groups.append((row_name, row_keys))
+        row_groups.extend(separate[row_index].items())
+    return row_groups
+
+
+def export_row_stls(out_dir, keys):
+    row_paths = []
+    for row_name, row_keys in build_row_stl_groups(keys):
+        row_paths.append(export_compound(row_keys, out_dir / "row_stl" / f"{row_name}.stl"))
     return row_paths
 
 
@@ -130,7 +157,8 @@ def generate_variant(variant, assets=None):
     out_dir = reset_out_dir(variant)
     if assets is None:
         assets = ensure_original_legend_assets()
-    keys = build_keys(original_rows(assets, variant))
+    rows = original_rows(assets, variant)
+    keys = build_keys(rows)
 
     preview_step, preview_stl = export_preview(out_dir, variant, keys)
     stl_paths = [export_key(out_dir, name, key) for name, key in keys]

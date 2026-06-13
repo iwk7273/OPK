@@ -9,13 +9,12 @@ from fontTools.pens.recordingPen import DecomposingRecordingPen
 from fontTools.ttLib import TTFont
 
 
-ORIGINAL_DIR = Path(__file__).resolve().parent
-WORK_DIR = ORIGINAL_DIR.parent
+WORK_DIR = Path(__file__).resolve().parent
 OPK_ROOT = WORK_DIR.parent
 KEYCAP_ROOT = OPK_ROOT.parent
 KEYBOARD_SVG_DIR = KEYCAP_ROOT / "keyboard-svg"
 KEYCAP_SET_GENERATOR = KEYBOARD_SVG_DIR / "generate-keycap-set.js"
-OUT_DIR = OPK_ROOT / "out" / "legend_dxf" / "original"
+OUT_DIR = OPK_ROOT / "out" / "legend_dxf"
 BAHNSCHRIFT = Path(r"C:\Windows\Fonts\bahnschrift.ttf")
 LOGO_DXF = Path(r"C:\Users\iwkno\Documents\keyboard\Logo\New\ontherock_logo_new_2_opk.dxf")
 

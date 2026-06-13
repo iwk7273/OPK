@@ -9,6 +9,8 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "work"))
 
 import opk
+from generate import build_row_stl_groups
+from layout import KEY_GAP, build_keys, original_rows
 from profile_presets import PROFILE_PRESETS
 
 
@@ -224,17 +226,92 @@ class ParameterConstraintTests(unittest.TestCase):
                 self.assertEqual(stem_config["crossVerticalWidth"], 1.10)
                 self.assertEqual(stem_config["chamfer"], 0.04)
 
-    def test_original_high_compatibility_aliases_remain(self):
-        aliases = {
-            "original_cherry_r1": "original_high_r1",
-            "original_cherry_r2": "original_high_r2",
-            "original_cherry_r3": "original_high_r3",
-            "original_cherry_r4": "original_high_r4",
-            "original_thumb": "original_high_thumb",
-        }
-        for old_name, new_name in aliases.items():
-            with self.subTest(alias=old_name):
-                self.assertIs(PROFILE_PRESETS[old_name], PROFILE_PRESETS[new_name])
+    def test_original_layout_has_no_center_spacers(self):
+        assets = {char: "" for char in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}
+        assets.update(
+            {
+                "logo": "",
+                "minus_equal_pair": "",
+                "quote_pair": "",
+                "diamond": "",
+                "comma_pair": "",
+                "dot_pair": "",
+                "slash_pair": "",
+                "option": "",
+                "command": "",
+                "backspace": "",
+                "control": "",
+            }
+        )
+        for row in original_rows(assets):
+            with self.subTest(profile=row["profile"]):
+                self.assertFalse(any(item.get("spacer") for item in row["items"]))
+
+    def test_original_logo_key_uses_thumb_profile_at_thumb_left_edge(self):
+        assets = {char: "" for char in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}
+        assets.update(
+            {
+                "logo": "",
+                "minus_equal_pair": "",
+                "quote_pair": "",
+                "diamond": "",
+                "comma_pair": "",
+                "dot_pair": "",
+                "slash_pair": "",
+                "option": "",
+                "command": "",
+                "backspace": "",
+                "control": "",
+            }
+        )
+
+        rows = original_rows(assets)
+        self.assertNotIn("logo", [item["name"] for item in rows[0]["items"]])
+        self.assertEqual("thumb", rows[3]["profile"])
+        self.assertEqual("original_high_thumb", rows[3]["preset"])
+        self.assertEqual("logo", rows[3]["items"][0]["name"])
+
+    def test_original_layout_uses_standard_gap_between_adjacent_keys(self):
+        rows = [
+            {
+                "preset": "original_high_r1",
+                "offsetX": 0,
+                "items": [
+                    {"name": "left", "legend": "", "unitX": 1.0},
+                    {"name": "right", "legend": "", "unitX": 1.0},
+                ],
+            }
+        ]
+
+        keys = build_keys(rows)
+        left_bb = keys[0][1].val().BoundingBox()
+        right_bb = keys[1][1].val().BoundingBox()
+        gap = right_bb.xmin - left_bb.xmax
+
+        self.assertTrue(math.isclose(gap, KEY_GAP, abs_tol=0.05))
+
+    def test_original_row_stl_exports_mouse_buttons_together(self):
+        keys = [
+            ("02_00_Z", object()),
+            ("02_01_X", object()),
+            ("02_05_diamond_left", object()),
+            ("02_06_diamond_right", object()),
+            ("02_07_N", object()),
+            ("02_08_M", object()),
+        ]
+
+        groups = dict(build_row_stl_groups(keys))
+
+        self.assertIn("r3", groups)
+        self.assertIn("mouse", groups)
+        self.assertNotIn("mouse_left", groups)
+        self.assertNotIn("mouse_right", groups)
+        self.assertNotIn("02_05_diamond_left", [name for name, _ in groups["r3"]])
+        self.assertNotIn("02_06_diamond_right", [name for name, _ in groups["r3"]])
+        self.assertEqual(
+            ["02_05_diamond_left", "02_06_diamond_right"],
+            [name for name, _ in groups["mouse"]],
+        )
 
     def test_original_low_profiles_use_3_7mm_socket_depth(self):
         profile_names = [f"original_low_r{row}" for row in range(1, 5)]

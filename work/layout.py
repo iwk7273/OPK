@@ -2,10 +2,9 @@ from pathlib import Path
 import sys
 
 
-ORIGINAL_DIR = Path(__file__).resolve().parent
-WORK_DIR = ORIGINAL_DIR.parent
+WORK_DIR = Path(__file__).resolve().parent
 OPK_ROOT = WORK_DIR.parent
-for path in (ORIGINAL_DIR, WORK_DIR, OPK_ROOT):
+for path in (WORK_DIR, OPK_ROOT):
     sys.path.insert(0, str(path))
 
 import opk
@@ -15,7 +14,7 @@ from profile_presets import PROFILE_PRESETS
 
 BASE = 18.2
 UNIT_PITCH = 19.05
-KEY_GAP = 3.0
+KEY_GAP = 2.0
 ROW_PITCH = 25.0
 LEGEND_DEPTH = -0.45
 
@@ -56,10 +55,6 @@ def item(name, legend="", unit_x=1.0, profile=None):
     return spec
 
 
-def spacer(unit_x):
-    return {"spacer": True, "unitX": unit_x}
-
-
 def alpha_row(assets, letters):
     return [item(char, assets[char]) for char in letters]
 
@@ -70,9 +65,7 @@ def _base_original_rows(assets):
             "profile": "r1",
             "offsetX": 0,
             "items": [
-                item("logo", assets["logo"]),
                 *alpha_row(assets, "QWERT"),
-                spacer(2),
                 *alpha_row(assets, "YUIOP"),
             ],
         },
@@ -81,7 +74,6 @@ def _base_original_rows(assets):
             "offsetX": key_advance(1),
             "items": [
                 *alpha_row(assets, "ASDFG"),
-                spacer(2),
                 *alpha_row(assets, "HJKL"),
                 item("minus_equal_pair", assets["minus_equal_pair"]),
                 item("quote_pair", assets["quote_pair"]),
@@ -104,6 +96,7 @@ def _base_original_rows(assets):
             "profile": "thumb",
             "offsetX": key_advance(2.5),
             "items": [
+                item("logo", assets["logo"]),
                 item("option", assets["option"]),
                 item("command", assets["command"]),
                 item("blank_1_25u", unit_x=1.25),
@@ -135,7 +128,7 @@ def _base_representative_rows(assets):
         {
             "profile": "r1",
             "offsetX": 0,
-            "items": [item("r1_logo", assets["logo"])],
+            "items": [item("r1_Q", assets["Q"])],
         },
         {
             "profile": "r2",
@@ -155,7 +148,7 @@ def _base_representative_rows(assets):
         {
             "profile": "thumb",
             "offsetX": 0,
-            "items": [item("thumb_option", assets["option"])],
+            "items": [item("thumb_logo", assets["logo"])],
         },
     ]
 
@@ -197,10 +190,6 @@ def build_keys(rows):
         cursor_x = row["offsetX"]
         for column_index, spec in enumerate(row["items"]):
             unit_x = spec.get("unitX", 1.0)
-            if spec.get("spacer"):
-                cursor_x += key_advance(unit_x)
-                continue
-
             width = key_width(unit_x)
             preset_name = spec.get("preset") or row["preset"]
             key = opk.keycap(

@@ -1,16 +1,15 @@
-# Original Profile Reference
+# Profile Reference
 
-オリジナルキーキャップ High/Low の形状メモです。
+High/Low キーキャップの形状メモです。
 
 ## 方針
 
-- `opk.keycap()` のデフォルト形状は変更しない。
-- High/Low の差分は `work/profile_presets.py` のプリセットと `work/original/layout.py` の割り当てで管理する。
-- `original_cherry_*` と `original_thumb` は旧名互換 alias として残す。新しい変更では `original_high_*` を使う。
+- High/Low の差分は `work/profile_presets.py` のプリセットと `work/layout.py` の割り当てで管理する。
+- High は `original_high_*`、Low は `original_low_*` を使う。
 
 ## High
 
-High は旧 `original_cherry_*` 相当です。
+High は `original_high_*` プリセットです。
 
 | Preset | Height | Angle | Surface | Roof |
 | --- | ---: | ---: | --- | ---: |
@@ -58,9 +57,7 @@ Stem settings:
 Generated files go under:
 
 ```text
-out/original/high/
-out/original/low/
-out/legend_dxf/original/
+out/high/
+out/low/
+out/legend_dxf/
 ```
-
-Copy final release artifacts to `release/` only when they are intentionally preserved.
